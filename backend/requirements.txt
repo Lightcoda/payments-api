@@ -1,0 +1,6 @@
+flask
+hvac
+psycopg2-binary
+redis
+async-timeout
+pika

@@ -1,0 +1,178 @@
+services:
+  openbao:
+    image: openbao/openbao:2.6.1
+    container_name: openbao
+    cap_add:
+      - IPC_LOCK
+    volumes:
+      - openbao-data:/openbao/file
+      - ./openbao/config:/openbao/config:ro
+    ports:
+      - "8200:8200"
+    command: server -config=/openbao/config/config.hcl
+    networks:
+      - payments-net
+
+  postgres:
+    image: postgres:16
+    container_name: postgres
+    environment:
+      POSTGRES_DB: payments_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres_local_only
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    ports:
+      - "5432:5432"
+    networks:
+      - payments-net
+
+  flask-api1:
+    build: ./frontend
+    container_name: flask-api1
+    environment:
+      OPENBAO_ADDR: "http://openbao:8200"
+      OPENBAO_ROLE_ID: "${OPENBAO_ROLE_ID}"
+      SECRET_ID_PATH: "/run/secrets/secret_id"
+      TRANSIT_KEY: "pan-encryption"
+      REDIS_HOST: "redis"
+      PYTHONUNBUFFERED: "1"
+    volumes:
+      - ./secrets:/run/secrets
+    depends_on:
+      - openbao
+      - postgres
+      - redis
+      - rabbitmq
+    networks:
+      - payments-net
+
+  flask-api2:
+    build: ./frontend
+    container_name: flask-api2
+    environment:
+      OPENBAO_ADDR: "http://openbao:8200"
+      OPENBAO_ROLE_ID: "${OPENBAO_ROLE_ID}"
+      SECRET_ID_PATH: "/run/secrets/secret_id"
+      TRANSIT_KEY: "pan-encryption"
+      REDIS_HOST: "redis"
+      PYTHONUNBUFFERED: "1"
+    volumes:
+      - ./secrets:/run/secrets
+    depends_on:
+      - openbao
+      - postgres
+      - redis
+      - rabbitmq
+    networks:
+      - payments-net
+
+  flask-api3:
+    build: ./frontend
+    container_name: flask-api3
+    environment:
+      OPENBAO_ADDR: "http://openbao:8200"
+      OPENBAO_ROLE_ID: "${OPENBAO_ROLE_ID}"
+      SECRET_ID_PATH: "/run/secrets/secret_id"
+      TRANSIT_KEY: "pan-encryption"
+      REDIS_HOST: "redis"
+      PYTHONUNBUFFERED: "1"
+    volumes:
+      - ./secrets:/run/secrets
+    depends_on:
+      - openbao
+      - postgres
+      - redis
+      - rabbitmq
+    networks:
+      - payments-net
+  
+  back1:
+    build: ./backend
+    container_name: back1
+    environment:
+      OPENBAO_ADDR: "http://openbao:8200"
+      OPENBAO_ROLE_ID: "${OPENBAO_ROLE_ID}"
+      SECRET_ID_PATH: "/run/secrets/secret_id"
+      TRANSIT_KEY: "pan-encryption"
+      REDIS_HOST: "redis"
+      PYTHONUNBUFFERED: "1"
+    volumes:
+      - ./secrets:/run/secrets
+      - ./output:/app/output
+    depends_on:
+      - openbao
+      - postgres
+      - redis
+      - rabbitmq
+    networks:
+      - payments-net
+
+  back2:
+    build: ./backend
+    container_name: back2
+    environment:
+      OPENBAO_ADDR: "http://openbao:8200"
+      OPENBAO_ROLE_ID: "${OPENBAO_ROLE_ID}"
+      SECRET_ID_PATH: "/run/secrets/secret_id"
+      TRANSIT_KEY: "pan-encryption"
+      REDIS_HOST: "redis"
+      PYTHONUNBUFFERED: "1"
+    volumes:
+      - ./secrets:/run/secrets
+      - ./output:/app/output
+    depends_on:
+      - openbao
+      - postgres
+      - redis
+      - rabbitmq
+    networks:
+      - payments-net
+  redis:
+    image: redis:7-alpine
+    container_name: redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    networks:
+      - payments-net
+
+  nginx:
+    image: nginx:alpine
+    container_name: nginx
+    volumes:
+      - ./nginx/form.html:/usr/share/nginx/html/index.html:ro
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    ports:
+      - "80:80"
+    depends_on:
+      - flask-api1
+      - flask-api2
+      - flask-api3
+    networks:
+      - payments-net
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    container_name: rabbitmq
+    ports:
+      - "5672:5672"   
+      - "15672:15672" # UI
+    environment:
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    networks:
+      - payments-net
+networks:
+  payments-net:
+    driver: bridge
+
+volumes:
+  openbao-data:
+  postgres-data:
+  redis-data:
+  rabbitmq-data:

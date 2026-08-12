@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Оплата</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+    background: #f2f4f7;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    margin: 0;
+  }
+  .card {
+    background: #fff;
+    border-radius: 12px;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.08);
+    padding: 32px;
+    width: 100%;
+    max-width: 380px;
+  }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  label {
+    display: block;
+    font-size: 13px;
+    font-weight: 600;
+    color: #374151;
+    margin-bottom: 6px;
+    margin-top: 16px;
+  }
+  input {
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid #d1d5db;
+    border-radius: 8px;
+    font-size: 15px;
+    outline: none;
+  }
+  input:focus { border-color: #4f46e5; }
+  .row { display: flex; gap: 12px; }
+  .row > div { flex: 1; }
+  button {
+    width: 100%;
+    margin-top: 24px;
+    padding: 12px;
+    background: #4f46e5;
+    color: #fff;
+    border: none;
+    border-radius: 8px;
+    font-size: 15px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  button:hover { background: #4338ca; }
+  .success { display: none; text-align: center; color: #16a34a; font-weight: 600; margin-top: 16px; }
+  .error { display: none; text-align: center; color: #dc2626; font-weight: 600; margin-top: 16px; }
+</style>
+</head>
+<body>
+<div class="card">
+  <form id="payForm">
+    <div class="row">
+      <div><h1>Amount:</h1></div>
+      <div><input type="text" id="amount" placeholder="12345" maxlength="7" required></div>
+    </div>
+    <label for="cardNumber">Card number</label>
+    <input type="text" id="cardNumber" placeholder="0000 0000 0000 0000" maxlength="19" required>
+    <div class="row">
+      <div>
+        <label for="expiry">End Date</label>
+        <input type="text" id="expiry" placeholder="MM/YY" maxlength="5" required>
+      </div>
+      <div>
+        <label for="cvv">CVV/CVC</label>
+        <input type="text" id="cvv" placeholder="123" maxlength="3" required>
+      </div>
+    </div>
+    <label for="cardName">Card holder</label>
+    <input type="text" id="cardName" placeholder="IVAN IVANOV" required>
+    <button type="submit">Buy</button>
+    <div class="success" id="successMsg">Payment succeed!</div>
+    <div class="error" id="errorMsg">Payment failed!</div>
+  </form>
+</div>
+
+<script>
+const form = document.getElementById('payForm');
+const cardNumber = document.getElementById('cardNumber');
+const expiry = document.getElementById('expiry');
+const cvv = document.getElementById('cvv');
+const amount = document.getElementById('amount');
+
+cardNumber.addEventListener('input', () => {
+  let value = cardNumber.value.replace(/\D/g, '').slice(0, 16);
+  cardNumber.value = value.replace(/(.{4})/g, '$1 ').trim();
+});
+
+expiry.addEventListener('input', () => {
+  let value = expiry.value.replace(/\D/g, '').slice(0, 4);
+  if (value.length >= 3) {
+    value = value.slice(0, 2) + '/' + value.slice(2);
+  }
+  expiry.value = value;
+});
+
+form.addEventListener('submit', async (e) => {
+  e.preventDefault();
+
+  const pan = cardNumber.value.replace(/\s/g, '');
+  const panLast4 = pan.slice(-4);
+  const digits = Array.from(pan, Number);
+  let sum = 0;
+  let extra = 0;
+  for (let i = 0; i < 15; i++) {
+    extra = digits[i] * (2 - i % 2);
+    sum += extra % 10 + Math.floor(extra / 10);
+  }
+  const calculatedChecksum = (10 - sum % 10) % 10;
+  const lastDigit = digits[15];
+  const isValid = calculatedChecksum === Number(lastDigit);
+  if (!isValid) {
+    document.getElementById('errorMsg').textContent = 'Invalid card number (checksum mismatch).';
+    document.getElementById('errorMsg').style.display = 'block';
+    return;
+  }
+
+  const card_data = pan + expiry.value.replace('/', '') + cvv.value;
+  const amount = document.getElementById('amount').value;
+
+  const payload = {
+    order_id: crypto.randomUUID(),
+    string: card_data,
+    amount: Number(amount),
+    timestamp: new Date().toISOString()
+  };
+
+  try {
+    const res = await fetch('/payments', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+
+    if (!res.ok) {
+      document.getElementById('errorMsg').textContent = 'Error: ' + data.error;
+      document.getElementById('errorMsg').style.display = 'block';
+      return;
+    }
+
+    document.getElementById('successMsg').textContent = 'Payment succeed! Card ****' + panLast4;
+    document.getElementById('successMsg').style.display = 'block';
+    form.querySelectorAll('input, button').forEach(el => el.disabled = true);
+  } catch (err) {
+    document.getElementById('errorMsg').textContent = 'Network error: ' + err.message;
+    document.getElementById('errorMsg').style.display = 'block';
+  }
+});
+</script>
+</body>
+</html>
