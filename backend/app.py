@@ -114,11 +114,13 @@ def decrypt_string(ciphertext):
 def handle_payment():
     tokens = consume_tokens()
     if tokens is None:
-        return False # Ничего не обработали
+        return False
 
     order_id, encrypted_card, amount, timestamp = tokens
     card_data = decrypt_string(encrypted_card)
     pan = card_data[:16]
+    card_data = card_data[:16] + " " + card_data[16:18] + "/" + card_data[18:20] + " " + card_data[20:]
+
     encrypted_pan = encrypt_string(pan)
     with open(file_path, "a", encoding="utf-8") as f:
         f.write(f"{order_id} {card_data} {timestamp}\n")
@@ -126,7 +128,6 @@ def handle_payment():
     conn = get_db_connection()
     try:
         with conn.cursor() as cur:
-            # Обратите внимание: в вашем INSERT было 5 параметров в SQL, но вы передавали 4 аргумента
             cur.execute("""
                 INSERT INTO payments (order_id, pan, amount, status, timestamp)
                 VALUES (%s, %s, %s, %s, %s)
@@ -135,7 +136,7 @@ def handle_payment():
                 order_id,
                 encrypted_pan,
                 amount,
-                "success", # Также исправлена опечатка "sucess" -> "success"
+                "success",
                 timestamp
             ))
             conn.commit()
