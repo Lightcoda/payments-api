@@ -1,0 +1,172 @@
+services:
+  openbao:
+    image: openbao/openbao:2.6.1
+    cap_add:
+      - IPC_LOCK
+    volumes:
+      - openbao-data:/openbao/file
+      - ./node-a/openbao/config:/openbao/config:ro
+    ports:
+      - "8201:8200"   # UI/CLI для настройки Bao ноды A; убрать после инициализации
+    command: server -config=/openbao/config/config.hcl
+    networks:
+      internal:
+      interlink:
+        aliases:
+          - openbao-a   # свой алиас на общей сети, чтобы не столкнуться с "openbao" ноды B
+
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: payments_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres_local_only
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./node-a/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    networks:
+      - internal
+
+  redis:
+    image: redis:7-alpine
+    volumes:
+      - redis-data:/data
+    networks:
+      - internal
+
+  flask-api1:
+    build: ./frontend
+    environment:
+      OPENBAO_ADDR: "http://openbao-a:8200"
+      NOPENBAO_ADDR: "http://openbao-b:8200"
+      OPENBAO_ROLE_ID: "${OPENBAO_ROLE_ID}"
+      NEIGHBOR_ROLE_ID: "${NOPENBAO_ROLE_ID}"
+      SECRET_ID_PATH: "/run/secrets/secret_id"
+      TRANSIT_KEY: "pan-encryption-a"
+      REDIS_HOST: "redis"
+      RABBITMQ_HOST: "rabbitmq"
+      PYTHONUNBUFFERED: "1"
+    volumes:
+      - ./node-a/secrets:/run/secrets
+    depends_on:
+      - openbao
+      - postgres
+      - redis
+    networks:
+      - internal
+      - interlink
+
+  flask-api2:
+    build: ./frontend
+    environment:
+      OPENBAO_ADDR: "http://openbao-a:8200"
+      NOPENBAO_ADDR: "http://openbao-b:8200"
+      OPENBAO_ROLE_ID: "${OPENBAO_ROLE_ID}"
+      NEIGHBOR_ROLE_ID: "${NOPENBAO_ROLE_ID}"
+      SECRET_ID_PATH: "/run/secrets/secret_id"
+      TRANSIT_KEY: "pan-encryption-a"
+      REDIS_HOST: "redis"
+      RABBITMQ_HOST: "rabbitmq"
+      PYTHONUNBUFFERED: "1"
+    volumes:
+      - ./node-a/secrets:/run/secrets
+    depends_on:
+      - openbao
+      - postgres
+      - redis
+    networks:
+      - internal
+      - interlink
+
+  flask-api3:
+    build: ./frontend
+    environment:
+      OPENBAO_ADDR: "http://openbao-a:8200"
+      NOPENBAO_ADDR: "http://openbao-b:8200"
+      OPENBAO_ROLE_ID: "${OPENBAO_ROLE_ID}"
+      NEIGHBOR_ROLE_ID: "${NOPENBAO_ROLE_ID}"
+      SECRET_ID_PATH: "/run/secrets/secret_id"
+      TRANSIT_KEY: "pan-encryption-a"
+      REDIS_HOST: "redis"
+      RABBITMQ_HOST: "rabbitmq"
+      PYTHONUNBUFFERED: "1"
+    volumes:
+      - ./node-a/secrets:/run/secrets
+    depends_on:
+      - openbao
+      - postgres
+      - redis
+    networks:
+      - internal
+      - interlink
+
+  back1:
+    build: ./backend
+    environment:
+      OPENBAO_ADDR: "http://openbao-a:8200"
+      NOPENBAO_ADDR: "http://openbao-b:8200"
+      OPENBAO_ROLE_ID: "${OPENBAO_ROLE_ID}"
+      NEIGHBOR_ROLE_ID: "${NOPENBAO_ROLE_ID}"
+      SECRET_ID_PATH: "/run/secrets/secret_id"
+      TRANSIT_KEY: "pan-encryption-a"
+      NTRANSIT_KEY: "pan-encryption-b"
+      REDIS_HOST: "redis"
+      PYTHONUNBUFFERED: "1"
+    volumes:
+      - ./node-a/secrets:/run/secrets
+      - ./node-a/output:/app/output
+    depends_on:
+      - openbao
+      - postgres
+      - redis
+    networks:
+      - internal
+      - interlink   
+
+  back2:
+    build: ./backend
+    environment:
+      OPENBAO_ADDR: "http://openbao-a:8200"
+      NOPENBAO_ADDR: "http://openbao-b:8200"
+      OPENBAO_ROLE_ID: "${OPENBAO_ROLE_ID}"
+      NEIGHBOR_ROLE_ID: "${NOPENBAO_ROLE_ID}"
+      SECRET_ID_PATH: "/run/secrets/secret_id"
+      TRANSIT_KEY: "pan-encryption-a"
+      NTRANSIT_KEY: "pan-encryption-b"
+      REDIS_HOST: "redis"
+      PYTHONUNBUFFERED: "1"
+    volumes:
+      - ./node-a/secrets:/run/secrets
+      - ./node-a/output:/app/output
+    depends_on:
+      - openbao
+      - postgres
+      - redis
+    networks:
+      - internal
+      - interlink
+
+  nginx:
+    image: nginx:alpine
+    volumes:
+      - ./node-a/nginx/form.html:/usr/share/nginx/html/index.html:ro
+      - ./node-a/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    ports:
+      - "8080:80"     # Node A принимает платежи на хостовом 8080
+    depends_on:
+      - flask-api1
+      - flask-api2
+      - flask-api3
+    networks:
+      - internal
+
+networks:
+  internal:
+    driver: bridge
+  interlink:
+    external: true
+
+volumes:
+  openbao-data:
+  postgres-data:
+  redis-data:
