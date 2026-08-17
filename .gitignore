@@ -2,7 +2,8 @@
 .env.local
 .env.*.local
 secrets/*
-output/*
+node-a/output/*
+node-b/output/*
 postgres/*
 !secrets/.gitkeep
 

@@ -1,4 +1,11 @@
-
+from flask import Flask, request, jsonify
+import logging
+import psycopg2
+import psycopg2.extras
+import hvac
+import redis
+import base64
+import os
 import time
 import threading
 import json
@@ -156,9 +163,9 @@ def encrypt_string(string, client_obj, secret_id_path, role_id, name):
     return resp["data"]["ciphertext"]
 
 
-def decrypt_string(ciphertext, client_obj, secret_id_path, role_id):
+def decrypt_string(ciphertext, client_obj, secret_id_path, role_id, name):
     ensure_authenticated(client_obj, secret_id_path, role_id)
-    resp = client_obj.secrets.transit.decrypt_data(name=TRANSIT_KEY, ciphertext=ciphertext)
+    resp = client_obj.secrets.transit.decrypt_data(name=name, ciphertext=ciphertext)
     return base64.b64decode(resp["data"]["plaintext"]).decode()
 
 
@@ -174,15 +181,13 @@ def get_rabbitmq_connection():
     )
 
 
-def send_to_rabbit(order_id, pan_raw, amount, timestamp, name):
+def send_to_rabbit(order_id, pan, amount, timestamp, name):
     if not nclient or not NROLE_ID or not NSECRET_ID_PATH:
         return
 
-    encrypted_pan_neighbor = encrypt_string(pan_raw, nclient, NSECRET_ID_PATH, NROLE_ID, name)
-
     payload = json.dumps({
         "order_id": order_id,
-        "encrypted_pan": encrypted_pan_neighbor,
+        "encrypted_pan": pan,
         "amount": amount,
         "timestamp": timestamp
     })
@@ -201,6 +206,8 @@ def rabbit_consumer_worker():
             def callback(ch, method, properties, body):
                 try:
                     data = json.loads(body)
+                    pan = decrypt_string(data["encrypted_pan"],nclient,NSECRET_ID_PATH, NROLE_ID, NTRANSIT_KEY)
+                    my_pan = encrypt_string(pan, client, SECRET_ID_PATH,ROLE_ID, TRANSIT_KEY)
                     conn = get_db_connection(client, SECRET_ID_PATH, ROLE_ID)
                     try:
                         with conn.cursor() as cur:
@@ -210,7 +217,7 @@ def rabbit_consumer_worker():
                                 ON CONFLICT (order_id) DO NOTHING
                             """, (
                                 data["order_id"],
-                                data["encrypted_pan"],
+                                my_pan,
                                 data["amount"],
                                 "synced",
                                 data["timestamp"]
@@ -240,7 +247,7 @@ def handle_payment():
         return False
 
     order_id, encrypted_card, amount, timestamp = tokens
-    card_data = decrypt_string(encrypted_card, client, SECRET_ID_PATH, ROLE_ID)
+    card_data = decrypt_string(encrypted_card, client, SECRET_ID_PATH, ROLE_ID, TRANSIT_KEY)
     pan = card_data[:16]
     card_data = card_data[:16] + " " + card_data[16:18] + "/" + card_data[18:20] + " " + card_data[20:]
 
@@ -269,7 +276,7 @@ def handle_payment():
         conn.close()
 
     try:
-        send_to_rabbit(order_id, pan, amount, timestamp, NTRANSIT_KEY)
+        send_to_rabbit(order_id, encrypted_pan, amount, timestamp, NTRANSIT_KEY)
     except Exception as e:
         logging.error(f"Failed to sync record {order_id} via RabbitMQ: {e}")
 

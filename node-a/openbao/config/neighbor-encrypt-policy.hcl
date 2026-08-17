@@ -1,3 +1,3 @@
-path "transit/encrypt/pan-encryption-a" {
+path "transit/decrypt/pan-encryption-a" {
   capabilities = ["update"]
 }
